@@ -6,33 +6,34 @@ import (
 )
 
 type Cache struct {
-	cacheInfo map[string]cacheEntry
-	mu        *sync.Mutex // pointer because copies of Cache will share the same underlying mutex
+	cache map[string]cacheEntry // the string here will be the URL
+	mu    *sync.Mutex           // pointer because copies of Cache will share the same underlying mutex
 }
 
 type cacheEntry struct {
 	createdAt time.Time
-	val       []byte
+	val       []byte // the val here will be the marshalled JSON response to the URL
 }
 
 func NewCache(interval time.Duration) Cache {
-	entries := make(map[string]cacheEntry)
 	c := Cache{
-		cacheInfo: entries,
-		mu:        &sync.Mutex{},
+		cache: make(map[string]cacheEntry),
+		mu:    &sync.Mutex{},
 	}
+
 	go c.reapLoop(interval)
+
 	return c
 }
 
-func (c *Cache) Add(key string, val []byte) {
+func (c *Cache) Add(key string, value []byte) {
 	// adds a new entry to the cache
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	c.cacheInfo[key] = cacheEntry{
-		createdAt: time.Now(),
-		val:       val,
+	c.cache[key] = cacheEntry{
+		createdAt: time.Now().UTC(),
+		val:       value,
 	}
 }
 
@@ -41,10 +42,8 @@ func (c *Cache) Get(key string) ([]byte, bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if entry, ok := c.cacheInfo[key]; ok {
-		return entry.val, true
-	}
-	return nil, false
+	entry, ok := c.cache[key]
+	return entry.val, ok
 }
 
 func (c *Cache) reapLoop(interval time.Duration) {
@@ -54,9 +53,9 @@ func (c *Cache) reapLoop(interval time.Duration) {
 	ticker := time.NewTicker(interval)
 	for range ticker.C {
 		c.mu.Lock()
-		for key, entry := range c.cacheInfo {
+		for key, entry := range c.cache {
 			if time.Since(entry.createdAt) > interval {
-				delete(c.cacheInfo, key)
+				delete(c.cache, key)
 			}
 		}
 		c.mu.Unlock()

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"strings"
@@ -8,15 +9,52 @@ import (
 	"github.com/srubenking/pokedexcli/internal/pokeapi"
 )
 
+type config struct {
+	pokeapiClient    pokeapi.Client
+	nextLocationsURL *string
+	prevLocationsURL *string
+}
+
+func startRepl(cfg *config) {
+	reader := bufio.NewScanner(os.Stdin)
+	for {
+		fmt.Print("Pokedex > ")
+		reader.Scan()
+
+		words := cleanInput(reader.Text())
+		var parameterName string
+		if len(words) == 0 {
+			continue
+		}
+
+		commandName := words[0]
+		if len(words) > 1 {
+			parameterName = words[1]
+		}
+
+		command, found := getCommands()[commandName]
+		if found {
+			err := command.callback(cfg, parameterName)
+			if err != nil {
+				fmt.Println(err)
+			}
+			continue
+		} else {
+			fmt.Println("Unknown command")
+			continue
+		}
+	}
+}
+
+func cleanInput(text string) []string {
+	strings := strings.Fields(strings.ToLower(text))
+	return strings
+}
+
 type cliCommand struct {
 	name        string
 	description string
-	callback    func(c *config) error
-}
-
-type config struct {
-	Next     *string
-	Previous *string
+	callback    func(cfg *config, _ string) error
 }
 
 func getCommands() map[string]cliCommand {
@@ -37,79 +75,17 @@ func getCommands() map[string]cliCommand {
 		"map": {
 			name:        "map",
 			description: "Prints the next 20 location area names",
-			callback:    commandMap,
+			callback:    commandMapf,
 		},
 		"mapb": {
 			name:        "mapb",
 			description: "Prints the previous 20 location area names",
 			callback:    commandMapb,
 		},
+		"explore": {
+			name:        "explore <area name>",
+			description: "Prints the list of Pokemon at the specified area",
+			callback:    commandExplore,
+		},
 	}
-}
-
-func cleanInput(text string) []string {
-	strings := strings.Fields(strings.ToLower(text))
-	return strings
-}
-
-func commandExit(c *config) error {
-	fmt.Println("Closing the Pokedex... Goodbye!")
-	os.Exit(0)
-	return nil
-}
-
-func commandHelp(c *config) error {
-	fmt.Println("Welcome to the Pokedex!")
-	fmt.Print("Usage:\n\n")
-	commands := getCommands()
-	for _, commandDetails := range commands {
-		fmt.Printf("%v: %v\n", commandDetails.name, commandDetails.description)
-	}
-	return nil
-}
-
-func commandMap(c *config) error {
-	var url string
-	if c.Next == nil {
-		url = "https://pokeapi.co/api/v2/location-area/"
-	} else {
-		url = *c.Next
-	}
-	locations, err := pokeapi.GetLocationAreas(url)
-	if err != nil {
-		return err
-	}
-
-	for _, location := range locations.Results {
-		fmt.Println(location.Name)
-	}
-
-	c.Next = locations.Next
-	c.Previous = locations.Previous
-
-	return nil
-}
-
-func commandMapb(c *config) error {
-	// if first page, print "You're on the first page"
-	var url string
-	if c.Previous == nil {
-		fmt.Println("You're on the first page")
-		return nil
-	} else {
-		url = *c.Previous
-	}
-	locations, err := pokeapi.GetLocationAreas(url)
-	if err != nil {
-		return err
-	}
-
-	for _, location := range locations.Results {
-		fmt.Println(location.Name)
-	}
-
-	c.Next = locations.Next
-	c.Previous = locations.Previous
-
-	return nil
 }
